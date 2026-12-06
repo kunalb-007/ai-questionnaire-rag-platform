@@ -15,7 +15,7 @@ Usage:
   python pipeline.py ingest path/to/policy.pdf --query "What is the MFA policy?"
 
 Ingestion pipeline (shown step-by-step):
-  parse → clean → chunk → embed (OpenAI) → upsert (Pinecone)
+parse → clean → chunk → embed (OpenRouter/NVIDIA Nemotron) → upsert (Pinecone)
 
 Query pipeline:
   Delegates to run_query() in query_service so retry logic, error
@@ -54,7 +54,7 @@ def ingest_document(file_path: str) -> None:
       1. Parse   — extract raw text and page metadata from the file.
       2. Clean   — normalise whitespace, rejoin hyphenated line-breaks.
       3. Chunk   — split into overlapping character-based chunks.
-      4. Embed   — generate dense vectors via OpenAI text-embedding-3-small.
+      4. Embed   — generate dense vectors via NVIDIA Nemotron through OpenRouter.
       5. Store   — upsert into Pinecone with deterministic chunk IDs.
 
     Re-uploading the same file is safe: insert_chunks uses deterministic

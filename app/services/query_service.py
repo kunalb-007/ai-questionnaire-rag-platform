@@ -105,10 +105,9 @@ def run_query(question: str, top_k: int) -> dict:
     # call the LLM. Returning "insufficient evidence" is more honest than
     # generating an answer from weakly-matched context.
     #
-    # Interview note: similarity score measures vector proximity, not factual
-    # relevance. A score below 0.45 on a cosine / dot-product index typically
-    # means no chunk is meaningfully related to the query. Calling the LLM on
-    # such context risks hallucination dressed as a grounded answer.
+    # Similarity scores measure vector proximity, not answer confidence.
+    # The threshold must be calibrated using the evaluation dataset.
+    # Do not treat 0.45 as a universal relevance boundary.
     if top_score < settings.min_retrieval_score:
         logger.warning(
             "Top retrieval score %.4f below threshold %.4f — returning "

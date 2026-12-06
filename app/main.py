@@ -40,7 +40,7 @@ app = FastAPI(
     title="Enterprise Document Intelligence",
     description=(
         "RAG pipeline for enterprise security and compliance documents. "
-        "Upload PDF/DOCX/TXT files and query them with natural language."
+        "Upload PDF/TXT files and query them with natural language."
     ),
     version="2.0.0",
     docs_url="/docs",

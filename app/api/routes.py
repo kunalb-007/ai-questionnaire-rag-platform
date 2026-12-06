@@ -25,8 +25,10 @@ import csv
 import io
 import logging
 import uuid
+import secrets
 
-from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
+from fastapi.security import APIKeyHeader
 from fastapi.responses import StreamingResponse
 
 from app.api.schemas import (
@@ -42,6 +44,7 @@ from app.api.schemas import (
 from app.config import settings
 from app.services.document_service import (
     EmptyDocumentError,
+    DocumentTooLargeError,
     IngestionError,
     UnsupportedFileTypeError,
     ingest_upload,
@@ -62,9 +65,29 @@ from app.services.questionnaire_service import (
 router = APIRouter()
 logger = logging.getLogger(__name__)
 
+# API authentication
+
+api_key_header = APIKeyHeader(
+    name="X-API-Key",
+    auto_error=False
+)
+
+
+def require_api_key(
+        api_key: str | None = Depends(api_key_header)
+):
+    if not api_key or not secrets.compare_digest(
+            api_key,
+            settings.app_api_key
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or missing API key."
+        )
+
 # Maximum permitted upload size enforced before the file is fully read into
 # memory. Prevents memory exhaustion from oversized or malicious uploads.
-MAX_UPLOAD_BYTES = 20 * 1024 * 1024  # 20 MB
+MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # 5 MB
 
 # ---------------------------------------------------------------------------
 # POST /documents/upload
@@ -74,13 +97,14 @@ MAX_UPLOAD_BYTES = 20 * 1024 * 1024  # 20 MB
     "/documents/upload",
     response_model=UploadResponse,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_api_key)],
     summary="Upload and index a document",
-    description="Upload a PDF, DOCX, or TXT file. The file is parsed, chunked, "
+    description="Upload a PDF or TXT file. The file is parsed, chunked, "
                 "embedded, and stored in Pinecone ready for querying.",
 )
 async def upload_document(
         request: Request,
-        file: UploadFile = File(..., description="PDF, DOCX, or TXT file to ingest."),
+        file: UploadFile = File(..., description="PDF or TXT file to ingest."),
 ) -> UploadResponse:
     request_id = getattr(request.state, "request_id", str(uuid.uuid4()))
     filename = file.filename or "unknown"
@@ -112,6 +136,12 @@ async def upload_document(
         logger.warning("[%s] Unsupported file type: %s", request_id, exc)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+        )
+    except DocumentTooLargeError as exc:
+        logger.warning("[%s] Document size limit exceeded: %s", request_id, exc)
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=str(exc)
         )
     except EmptyDocumentError as exc:
         logger.warning("[%s] Empty document: %s", request_id, exc)
@@ -147,6 +177,7 @@ async def upload_document(
 @router.post(
     "/query",
     response_model=QueryResponse,
+    dependencies=[Depends(require_api_key)],
     summary="Ask a question against indexed documents",
     description="Submit a question. The system retrieves the most relevant document "
                 "chunks and generates a cited answer using the configured LLM.",
@@ -206,6 +237,14 @@ async def query_documents(
 
 
 # ---------------------------------------------------------------------------
+# GET /live - Application liveness
+# ---------------------------------------------------------------------------
+
+@router.get("/live", summary="Application liveness check")
+async def liveness_check():
+    return {"status": "ok"}
+
+# ---------------------------------------------------------------------------
 # GET /health
 # ---------------------------------------------------------------------------
 
@@ -213,15 +252,8 @@ async def query_documents(
     "/health",
     response_model=HealthResponse,
     summary="Service health check",
-    description="Returns 200 if the API is running and Pinecone is reachable.",
 )
 async def health_check() -> HealthResponse:
-    """
-    Lightweight health check.
-
-    Checks Pinecone connectivity without performing an embedding or LLM call.
-    """
-    pinecone_status = "unreachable"
 
     try:
         from app.vectorstore.pinecone_service import get_index
@@ -229,14 +261,17 @@ async def health_check() -> HealthResponse:
         index = get_index()
         index.describe_index_stats()
 
-        pinecone_status = "connected"
-
     except Exception as exc:
-        logger.warning("Health check: Pinecone unreachable — %s", exc)
+        logger.warning("Pinecone health check failed: %s", exc)
+
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Pinecone is unavailable."
+        )
 
     return HealthResponse(
         status="ok",
-        pinecone=pinecone_status,
+        pinecone="connected",
         embedding_model=settings.embedding_model,
         llm_model=settings.llm_model,
     )
@@ -249,6 +284,7 @@ async def health_check() -> HealthResponse:
     "/questionnaires/process",
     response_model=QuestionnaireResponse,
     status_code=status.HTTP_200_OK,
+    dependencies=[Depends(require_api_key)],
     summary="Process a security questionnaire CSV",
     description=(
             "Upload a CSV file containing security questions. Each question is "
@@ -348,6 +384,7 @@ async def process_questionnaire_endpoint(
 
 @router.post(
     "/questionnaires/export",
+    dependencies=[Depends(require_api_key)],
     summary="Process a questionnaire CSV and return a completed CSV",
     description=(
             "Upload a CSV file containing security questions. Processes each "

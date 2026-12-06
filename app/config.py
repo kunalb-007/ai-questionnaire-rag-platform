@@ -64,6 +64,9 @@ class Settings(BaseSettings):
     chunk_size: int = 512
     chunk_overlap: int = 64
 
+    # --- App Security ---
+    app_api_key: str = Field(min_length=32)
+
     # --- App ---
     request_timeout: int = 30
     max_retries: int = 2

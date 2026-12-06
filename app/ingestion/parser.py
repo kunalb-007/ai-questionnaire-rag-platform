@@ -23,6 +23,10 @@ class PageData(TypedDict):
     page: int
     filename: str
 
+MAX_PDF_PAGES = 100
+
+class DocumentTooLargeError(ValueError):
+    pass
 
 def parse_document(file_path: str) -> list[PageData]:
     path = Path(file_path)
@@ -55,15 +59,29 @@ def parse_document(file_path: str) -> list[PageData]:
 
 
 def _parse_pdf(path: Path) -> list[PageData]:
-    """PyMuPDF — fast, accurate, real page numbers."""
+    """Extract PDF text with page numbers."""
     pages: list[PageData] = []
+
     with fitz.open(str(path)) as doc:
+
+        if doc.page_count > MAX_PDF_PAGES:
+            raise DocumentTooLargeError(
+                f"PDF has {doc.page_count} pages. "
+                f"Maximum allowed: {MAX_PDF_PAGES}."
+            )
+
         for page_num, page in enumerate(doc, start=1):
             text = page.get_text("text")
+
             if text.strip():
-                pages.append(PageData(text=text, page=page_num, filename=path.name))
-            else:
-                logger.debug("Page %d of '%s' is empty — skipping.", page_num, path.name)
+                pages.append(
+                    PageData(
+                        text=text,
+                        page=page_num,
+                        filename=path.name
+                    )
+                )
+
     return pages
 
 # ---------------------------------------------------------------------------

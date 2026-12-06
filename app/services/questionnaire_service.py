@@ -118,6 +118,13 @@ def parse_questionnaire_csv(
             "Check that the file contains data rows and the correct column is specified."
         )
 
+    MAX_QUESTIONS_PER_CSV = 10
+
+    if len(rows) > MAX_QUESTIONS_PER_CSV:
+        raise QuestionnaireParseError(
+            f"Maximum {MAX_QUESTIONS_PER_CSV} questions allowed per CSV."
+        )
+
     logger.info(
         "Parsed questionnaire CSV: %d question(s) from column '%s'.",
         len(rows),

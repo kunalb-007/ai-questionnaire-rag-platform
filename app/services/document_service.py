@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 
 from app.config import settings
-from app.ingestion.parser import parse_document
+from app.ingestion.parser import parse_document, DocumentTooLargeError
 from app.ingestion.cleaner import clean_pages
 from app.ingestion.chunker import chunk_pages
 from app.embeddings.embedding_service import embed_texts
@@ -30,6 +30,10 @@ logger = logging.getLogger(__name__)
 # ALLOWED_EXTENSIONS = {".pdf", ".docx", ".txt"}
 ALLOWED_EXTENSIONS = {".pdf", ".txt"}
 EMBEDDING_DIMENSION = settings.embedding_dimension  # 2048
+
+MAX_DOCUMENT_CHARS = 120_000
+MAX_CHUNKS_PER_DOCUMENT = 300
+EMBEDDING_BATCH_SIZE = 64
 
 
 class UnsupportedFileTypeError(ValueError):
@@ -82,10 +86,13 @@ def ingest_upload(filename: str, file_bytes: bytes) -> dict:
             pages = parse_document(tmp_path)
             for page in pages:
                 page["filename"] = filename  # restore original name (not temp path)
+        except DocumentTooLargeError:
+            raise
         except FileNotFoundError as exc:
             raise IngestionError(f"Temp file lost during processing: {exc}") from exc
         except ValueError as exc:
             raise EmptyDocumentError(str(exc)) from exc
+
         timings["parse_ms"] = round((time.perf_counter() - t0) * 1000, 2)
 
         # --- Clean ---
@@ -95,6 +102,14 @@ def ingest_upload(filename: str, file_bytes: bytes) -> dict:
 
         if not pages:
             raise EmptyDocumentError(f"'{filename}' produced no text after cleaning.")
+
+        total_chars = sum(len(page["text"]) for page in pages)
+
+        if total_chars > MAX_DOCUMENT_CHARS:
+            raise DocumentTooLargeError(
+                f"Document contains {total_chars} characters. "
+                f"Maximum allowed: {MAX_DOCUMENT_CHARS}."
+            )
 
         # --- Chunk ---
         t0 = time.perf_counter()
@@ -108,7 +123,12 @@ def ingest_upload(filename: str, file_bytes: bytes) -> dict:
         if not chunks:
             raise EmptyDocumentError(f"'{filename}' produced no chunks after splitting.")
 
-        # --- Embed (NVIDIA Nemotron via OpenRouter) ---
+        if len(chunks) > MAX_CHUNKS_PER_DOCUMENT:
+            raise DocumentTooLargeError(
+                f"Document produced {len(chunks)} chunks. "
+                f"Maximum allowed: {MAX_CHUNKS_PER_DOCUMENT}."
+            )
+
         t0 = time.perf_counter()
         try:
             texts = [chunk.text for chunk in chunks]

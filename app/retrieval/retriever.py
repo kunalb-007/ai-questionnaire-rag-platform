@@ -11,7 +11,7 @@ Changes from original:
 Retrieval flow:
   1. query string
   2. → pinecone_service.hybrid_search()
-       a. OpenAI dense embedding
+       a. NVIDIA Nemotron dense embedding via OpenRouter
        b. BM25 sparse encoding
        c. Pinecone RRF combination
        d. (optional) cross-encoder reranking
