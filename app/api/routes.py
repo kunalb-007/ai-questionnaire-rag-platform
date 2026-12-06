@@ -240,7 +240,10 @@ async def query_documents(
 # GET /live - Application liveness
 # ---------------------------------------------------------------------------
 
-@router.get("/live", summary="Application liveness check")
+@router.get("/live",
+            methods=["GET", "HEAD"],
+            summary="Application liveness check"
+            )
 async def liveness_check():
     return {"status": "ok"}
 
